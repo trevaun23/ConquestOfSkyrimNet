@@ -18,6 +18,7 @@
 #include <spdlog/sinks/basic_file_sink.h>
 
 #include <atomic>
+#include <format>
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
@@ -847,6 +848,39 @@ namespace
         return true;
     }
 
+    // Titles (CSN_Titles): an office's title is its alias display name, the Conquest of Skyrim way. A name ever
+    // written by a script (SetDisplayName, which CSN used before 2.1.26) is a custom name that sits over alias
+    // titles for good, and a blank one makes the NPC impossible to talk to. ResetName takes the name data off the
+    // actor entirely, so the base name shows again and the next alias filled with them puts its title on.
+    bool ResetName(RE::StaticFunctionTag*, RE::Actor* a_actor)
+    {
+        if (!a_actor) {
+            return false;
+        }
+        if (!a_actor->extraList.HasType(RE::ExtraDataType::kTextDisplayData)) {
+            return false;
+        }
+        return a_actor->extraList.RemoveByType(RE::ExtraDataType::kTextDisplayData);
+    }
+
+    // What the actor's name data is: "none", "custom|<name>" (written by a script) or "alias|<message>|<quest>|<name>".
+    std::string NameState(RE::StaticFunctionTag*, RE::Actor* a_actor)
+    {
+        if (!a_actor) {
+            return "none";
+        }
+        auto* x = a_actor->extraList.GetByType<RE::ExtraTextDisplayData>();
+        if (!x) {
+            return "none";
+        }
+        std::string name = x->displayName.c_str() ? x->displayName.c_str() : "";
+        if (!x->displayNameText) {
+            return "custom|" + name;
+        }
+        auto hex = [](RE::TESForm* f) { return f ? std::format("{:08X}", f->GetFormID()) : std::string("none"); };
+        return "alias|" + hex(x->displayNameText) + "|" + hex(x->ownerQuest) + "|" + name;
+    }
+
     bool RegisterFuncs(RE::BSScript::IVirtualMachine* a_vm)
     {
         constexpr auto cls = "CSN_Native";
@@ -873,6 +907,8 @@ namespace
         a_vm->RegisterFunction("PushData", cls, PushData);
         a_vm->RegisterFunction("CloseView", cls, CloseView);
         a_vm->RegisterFunction("SetMapMarkerName", cls, SetMapMarkerName);
+        a_vm->RegisterFunction("ResetName", cls, ResetName);
+        a_vm->RegisterFunction("NameState", cls, NameState);
         return true;
     }
 
@@ -1040,8 +1076,55 @@ namespace
     }
 }
 
+namespace
+{
+    // CommonLibSSE-NG stops the game with "REL/Relocation.h: failed to open address library file" the first time
+    // anything looks up a game address while the Address Library database for this exact game version is missing.
+    // Look for the file first and step aside instead: the mod's menus then fall back to Skyrim's own boxes.
+    std::wstring AddressLibraryFile(const REL::Version& a_ver)
+    {
+        const std::wstring v = std::to_wstring(a_ver.major()) + L"-" + std::to_wstring(a_ver.minor()) + L"-" +
+                               std::to_wstring(a_ver.patch()) + L"-" + std::to_wstring(a_ver.build());
+        if (a_ver.major() == 1 && a_ver.minor() == 4) {
+            return L"version-" + v + L".csv";  // Skyrim VR
+        }
+        if (a_ver.major() == 1 && a_ver.minor() < 6) {
+            return L"version-" + v + L".bin";  // Special Edition 1.5.x
+        }
+        return L"versionlib-" + v + L".bin";  // Anniversary Edition 1.6.x
+    }
+
+    bool AddressLibraryPresent(const std::wstring& a_file)
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        // relative to the game folder (where SkyrimSE.exe is); mod managers' virtual Data folders show up there too
+        wchar_t exe[MAX_PATH]{};
+        if (::GetModuleFileNameW(nullptr, exe, MAX_PATH) > 0) {
+            const auto dir = fs::path(exe).parent_path() / L"Data" / L"SKSE" / L"Plugins";
+            if (fs::exists(dir / a_file, ec)) {
+                return true;
+            }
+        }
+        return fs::exists(fs::path(L"Data") / L"SKSE" / L"Plugins" / a_file, ec);
+    }
+}
+
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
+    const auto ver = a_skse->RuntimeVersion();
+    const auto addrFile = AddressLibraryFile(ver);
+    if (!AddressLibraryPresent(addrFile)) {
+        const std::wstring msg =
+            L"Conquest of SkyrimNet could not find the Address Library file for your game version:\n\n"
+            L"Data\\SKSE\\Plugins\\" + addrFile + L"\n\n"
+            L"Install \"Address Library for SKSE Plugins\" (Nexus mod 32444), the file that matches your game: "
+            L"\"All in one (all game versions)\" covers both Special Edition and Anniversary Edition. Skyrim VR needs "
+            L"\"VR Address Library for SKSEVR\" instead. PrismaUI, SkyrimNet and powerofthree's plugins need it too.\n\n"
+            L"Until then the faction screen is off and Conquest of SkyrimNet uses Skyrim's own message boxes.";
+        ::MessageBoxW(nullptr, msg.c_str(), L"Conquest of SkyrimNet: Address Library missing", MB_OK | MB_ICONWARNING);
+        return false;
+    }
     SKSE::Init(a_skse);
     if (auto log = MakeLogger("global", "ConquestOfSkyrimNetUI.log")) {
         spdlog::set_default_logger(std::move(log));

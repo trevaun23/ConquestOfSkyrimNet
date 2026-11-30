@@ -1,10 +1,23 @@
 cmake_minimum_required(VERSION 3.21)
-project(ConquestOfSkyrimNetUI VERSION 1.0.0 LANGUAGES CXX)
+project(ConquestOfSkyrimNetUI VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(CommonLibSSE CONFIG REQUIRED)
+# CommonLibSSE NG built from source (build_dll.bat fetches a copy that supports Skyrim 1.7's Address Library
+# format 5 and SKSE 2.3's AddressLibraryV5 flag, as well as 1.5.97 and 1.6.x). Without CSN_COMMONLIB an
+# installed CommonLibSSE package is used instead.
+set(CSN_COMMONLIB "" CACHE PATH "CommonLibSSE NG source folder")
+if(CSN_COMMONLIB)
+    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(SKSE_SUPPORT_XBYAK ON CACHE BOOL "" FORCE)
+    add_subdirectory("${CSN_COMMONLIB}" commonlib EXCLUDE_FROM_ALL)
+    if(NOT COMMAND add_commonlibsse_plugin)
+        include("${CSN_COMMONLIB}/cmake/CommonLibSSE.cmake")
+    endif()
+else()
+    find_package(CommonLibSSE CONFIG REQUIRED)
+endif()
 
 add_commonlibsse_plugin(${PROJECT_NAME}
     NAME "ConquestOfSkyrimNetUI"

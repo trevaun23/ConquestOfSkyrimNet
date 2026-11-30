@@ -1,7 +1,12 @@
 {
-  "name": "factionforgeui",
-  "version-string": "1.0.0",
+  "name": "conquestofskyrimnetui",
+  "version-string": "1.1.0",
   "dependencies": [
-    "commonlibsse-ng"
+    "directxmath",
+    "directxtk",
+    "fmt",
+    "rapidcsv",
+    "spdlog",
+    "xbyak"
   ]
 }

@@ -3,7 +3,7 @@ setlocal EnableExtensions EnableDelayedExpansion
 rem ==========================================================================
 rem  Conquest of SkyrimNet - one-click build of ConquestOfSkyrimNetUI.dll
 rem  Double-click this file. It takes 10-30 minutes the first time
-rem  (vcpkg compiles CommonLibSSE-NG). Everything is logged to build_log.txt.
+rem  (vcpkg builds the libraries and CommonLibSSE NG is compiled). Everything is logged to build_log.txt.
 rem ==========================================================================
 
 set "SRC=%~dp0"
@@ -83,17 +83,23 @@ where cmake || ( echo [4] could not get cmake & exit /b 4 )
 where ninja || ( echo [4] could not get ninja & exit /b 4 )
 cmake --version
 for /f %%h in ('git -C "%VCPKG%" rev-parse HEAD') do set "BASE_MS=%%h"
-rem colorglass (CommonLibSSE-NG) baseline: looked up once, then kept, so its packages aren't rebuilt each time
-set "BASE_CG="
-if exist "%WORK%\colorglass_baseline.txt" set /p BASE_CG=<"%WORK%\colorglass_baseline.txt"
-if not defined BASE_CG (
-  for /f "tokens=1" %%h in ('git ls-remote https://gitlab.com/colorglass/vcpkg-colorglass HEAD') do set "BASE_CG=%%h"
-  if defined BASE_CG ( >"%WORK%\colorglass_baseline.txt" echo !BASE_CG!)
-)
-if not defined BASE_CG ( echo [4] could not reach the colorglass registry & exit /b 4 )
-echo baseline microsoft=%BASE_MS%  colorglass=%BASE_CG%
-powershell -NoProfile -Command "(Get-Content '%PROJ%\vcpkg-configuration.json') -replace 'REPLACE_WITH_BASELINE_MS','%BASE_MS%' -replace 'REPLACE_WITH_BASELINE_CG','%BASE_CG%' | Set-Content '%PROJ%\vcpkg-configuration.json'"
+echo baseline microsoft=%BASE_MS%
+powershell -NoProfile -Command "(Get-Content '%PROJ%\vcpkg-configuration.json') -replace 'REPLACE_WITH_BASELINE_MS','%BASE_MS%' | Set-Content '%PROJ%\vcpkg-configuration.json'"
 type "%PROJ%\vcpkg-configuration.json"
+
+rem ---- 4b. CommonLibSSE NG with Skyrim 1.7 support ---------------------------------
+rem Skyrim 1.7.99+ (1.7.104) uses Address Library format 5 and SKSE 2.3 only loads plugins that declare the
+rem AddressLibraryV5 flag. The old colorglass vcpkg port can do neither ("failed to open address library file").
+rem This fork reads format 5, classifies 1.7.x as AE and still supports 1.5.97 and 1.6.x. MIT licensed (the
+rem last MIT CommonLibSSE NG line, continued for 1.7), the one SkyrimNet builds with.
+rem Set CSN_CLIB_REPO / CSN_CLIB_BRANCH to use another copy. Delete %WORK%\commonlib to fetch it fresh.
+if not defined CSN_CLIB_REPO set "CSN_CLIB_REPO=https://github.com/Gerkinfeltser/CommonLibVR.git"
+if not defined CSN_CLIB_BRANCH set "CSN_CLIB_BRANCH=ng"
+set "CLIB=%WORK%\commonlib"
+if not exist "%CLIB%\.git" (
+  git clone --depth 1 --branch %CSN_CLIB_BRANCH% --recurse-submodules --shallow-submodules "%CSN_CLIB_REPO%" "%CLIB%" || ( echo [4b] could not download CommonLibSSE NG from %CSN_CLIB_REPO% & exit /b 4 )
+)
+for /f %%h in ('git -C "%CLIB%" rev-parse HEAD') do echo CommonLibSSE NG %CSN_CLIB_REPO% %CSN_CLIB_BRANCH% at %%h
 
 rem ---- 5. PrismaUI_API.h --------------------------------------------------
 if not exist "%PROJ%\include\PrismaUI_API.h" (
@@ -109,9 +115,12 @@ rem ---- 6. Configure + build ----------------------------------------------
 rem vcpkg's cache of git registries can get corrupted ("fetch-pack: invalid index-pack output"), which makes
 rem configure retry forever. It is only a cache: clear it so it is fetched fresh.
 if exist "%LOCALAPPDATA%\vcpkg\registries" rmdir /s /q "%LOCALAPPDATA%\vcpkg\registries"
+rem a build folder from the old CommonLib port would mix the two: start clean
+if exist "%PROJ%\build\CMakeCache.txt" findstr /c:"CSN_COMMONLIB" "%PROJ%\build\CMakeCache.txt" >nul || rmdir /s /q "%PROJ%\build"
 cmake -S "%PROJ%" -B "%PROJ%\build" -G Ninja -DCMAKE_BUILD_TYPE=Release ^
   -DCMAKE_TOOLCHAIN_FILE="%VCPKG%\scripts\buildsystems\vcpkg.cmake" ^
-  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md ^
+  -DCSN_COMMONLIB="%CLIB%"
 if errorlevel 1 ( echo [6] cmake configure failed & exit /b 6 )
 cmake --build "%PROJ%\build" --config Release --clean-first
 if errorlevel 1 ( echo [7] compile failed & exit /b 7 )

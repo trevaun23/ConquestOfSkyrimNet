@@ -1,7 +1,7 @@
 ROOT=C:\Users\treva\Downloads\Conquest of Skyrim 0.3.9
 FLAGS=C:\Program Files (x86)\The.Elder.Scrolls.V.Skyrim.Special.Edition.v1.6.1170\game\Data\source\Scripts\TESV_Papyrus_Flags.flg
 
-ZIP=ConquestOfSkyrimNet_v2.1.15.zip
+ZIP=ConquestOfSkyrimNet_v2.1.53.zip
 SkyBuild.dll taken from ffbuild\sbp
         1 file(s) moved.
 ConquestOfSkyrimNetUI.dll included
